@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#123f91">
+<title>Biblioteca digitală | CRED ÎN EDUCAȚIE</title>
+<style>
+:root{--blue:#16479b;--gold:#e6ad22;--ink:#17233b;--paper:#fffdf7}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:linear-gradient(135deg,#eef4ff,#fff9e9);color:var(--ink);min-height:100vh}
+header{padding:22px 18px 16px;text-align:center;background:#fff;border-bottom:4px solid var(--gold);box-shadow:0 3px 16px #14284a18}
+.brand{font-weight:900;letter-spacing:.08em;color:var(--blue);font-size:clamp(18px,3vw,26px)}
+.tagline{margin:7px 0 0;color:#59657a;font-size:14px}
+main{max-width:1150px;margin:24px auto;padding:0 16px 40px}
+.intro{text-align:center;margin:12px auto 20px}
+h1{font-size:clamp(24px,4vw,36px);margin:0 0 8px;color:#163d82}
+.intro p{margin:0;color:#59657a}
+.toolbar{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;margin:18px 0}
+button,.upload-label{border:0;border-radius:999px;padding:11px 18px;background:var(--blue);color:white;font-weight:700;cursor:pointer;box-shadow:0 3px 8px #102e6325}
+button.secondary{background:#fff;color:var(--blue);border:1px solid #cbd7ee}
+button:disabled{opacity:.35;cursor:not-allowed}
+.upload-label{background:#fff;color:var(--blue);border:1px dashed var(--blue)}
+input[type=file]{display:none}
+#status{font-size:13px;color:#68748a;text-align:center;min-height:18px;margin:8px}
+.viewer-shell{background:#dce6f7;border:1px solid #c8d6ed;border-radius:22px;padding:22px 12px 16px;box-shadow:0 14px 35px #1c37631c}
+#book-stage{width:100%;height:min(72vh,760px);min-height:360px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#book{margin:auto}
+.page{background:var(--paper);overflow:hidden}
+.page canvas{width:100%;height:100%;display:block;object-fit:contain}
+.page-count{text-align:center;font-weight:700;color:#274675;margin:12px 0 0}
+.help{text-align:center;font-size:13px;color:#5d6b80;margin-top:12px}
+footer{text-align:center;padding:18px;color:#6b7485;font-size:12px}
+@media(max-width:600px){.viewer-shell{padding:10px 5px;border-radius:14px}#book-stage{height:66vh;min-height:300px}.toolbar button,.upload-label{padding:10px 14px;font-size:13px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">CRED ÎN EDUCAȚIE</div>
+  <div class="tagline">Învăț cu sens. Gândesc cu încredere. Cresc prin descoperire.</div>
+</header>
+<main>
+  <section class="intro">
+    <h1 id="book-title">România – O călătorie în culori</h1>
+    <p>Răsfoiește cartea digitală și descoperă frumusețea României!</p>
+  </section>
+  <div class="toolbar">
+    <button id="prev" class="secondary" disabled>← Înapoi</button>
+    <button id="next" disabled>Înainte →</button>
+    <button id="fullscreen" class="secondary">⛶ Ecran complet</button>
+    <a id="download" class="upload-label" href="romania-o-calatorie-in-culori.pdf" download>Descarcă PDF</a>
+    <label class="upload-label" for="pdf-upload">＋ Încarcă altă carte</label>
+    <input id="pdf-upload" type="file" accept="application/pdf">
+  </div>
+  <div id="status">Se pregătește cartea…</div>
+  <section class="viewer-shell" id="viewer-shell">
+    <div id="book-stage"><div id="book"></div></div>
+    <div class="page-count" id="page-count"></div>
+    <div class="help">Folosește săgețile, tastele ← → sau trage colțul paginii pentru a răsfoi.</div>
+  </section>
+</main>
+<footer>Biblioteca digitală CRED ÎN EDUCAȚIE · Material educațional pentru utilizare personală și la clasă</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/page-flip@2.0.7/dist/js/page-flip.browser.min.js"></script>
+<script>
+(() => {
+  const DEFAULT_PDF = 'romania-o-calatorie-in-culori.pdf';
+  const statusEl = document.getElementById('status');
+  const stage = document.getElementById('book-stage');
+  const bookTitle = document.getElementById('book-title');
+  const pageCount = document.getElementById('page-count');
+  const prev = document.getElementById('prev');
+  const next = document.getElementById('next');
+  const fileInput = document.getElementById('pdf-upload');
+  const download = document.getElementById('download');
+  let flip = null, pdfDoc = null, currentObjectUrl = null;
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  function setStatus(msg){ statusEl.textContent = msg; }
+  function updateControls(){
+    if(!flip) return;
+    const n = flip.getCurrentPageIndex();
+    const total = flip.getPageCount();
+    prev.disabled = n <= 0;
+    next.disabled = n >= total - 1;
+    pageCount.textContent = `Pagina ${n+1} din ${total}`;
+  }
+  async function loadBook(source, title, downloadHref, revokeOld=false){
+    try{
+      setStatus('Se încarcă documentul și se pregătesc paginile…');
+      prev.disabled = next.disabled = true;
+      if(flip){ try{flip.destroy();}catch(e){} flip=null; }
+      document.getElementById('book').innerHTML='';
+      const loadingTask = pdfjsLib.getDocument(source);
+      pdfDoc = await loadingTask.promise;
+      const pages = [];
+      for(let i=1;i<=pdfDoc.numPages;i++){
+        setStatus(`Se pregătește pagina ${i} din ${pdfDoc.numPages}…`);
+        const pdfPage = await pdfDoc.getPage(i);
+        const base = pdfPage.getViewport({scale:1});
+        const maxW = 1050, maxH = 1450;
+        const scale = Math.min(maxW/base.width, maxH/base.height, 1.6);
+        const viewport = pdfPage.getViewport({scale});
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d',{alpha:false});
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await pdfPage.render({canvasContext:ctx,viewport}).promise;
+        const page = document.createElement('div');
+        page.className='page';
+        page.appendChild(canvas);
+        pages.push(page);
+      }
+      const first = pages[0];
+      const ratio = first.querySelector('canvas').height / first.querySelector('canvas').width;
+      const availableW = Math.min(stage.clientWidth-24, 1040);
+      const availableH = Math.min(stage.clientHeight-10, 740);
+      let pageW = Math.min(availableW/2, availableH/ratio);
+      if(availableW < 700) pageW = Math.min(availableW, availableH/ratio);
+      const pageH = pageW*ratio;
+      flip = new St.PageFlip(document.getElementById('book'),{
+        width:Math.round(pageW), height:Math.round(pageH),
+        size:'fixed', minWidth:250, maxWidth:1200, minHeight:300, maxHeight:1600,
+        showCover:true, usePortrait:true, mobileScrollSupport:true,
+        maxShadowOpacity:0.25, flippingTime:650, drawShadow:true,
+        autoSize:false, clickEventForward:true, useMouseEvents:true
+      });
+      flip.loadFromHTML(pages);
+      flip.on('flip', updateControls);
+      flip.on('init', updateControls);
+      bookTitle.textContent = title || 'Biblioteca digitală';
+      download.href = downloadHref;
+      download.download = (title || 'carte-digitala').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.pdf';
+      updateControls();
+      setStatus(`Cartea este pregătită: ${pdfDoc.numPages} pagini.`);
+      if(revokeOld && currentObjectUrl){URL.revokeObjectURL(currentObjectUrl);}
+    }catch(err){
+      console.error(err);
+      setStatus('Nu am putut deschide PDF-ul. Verifică fișierul și încearcă din nou.');
+    }
+  }
+  prev.addEventListener('click',()=>flip&&flip.flipPrev());
+  next.addEventListener('click',()=>flip&&flip.flipNext());
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowLeft'&&flip) flip.flipPrev();
+    if(e.key==='ArrowRight'&&flip) flip.flipNext();
+  });
+  document.getElementById('fullscreen').addEventListener('click',()=>{
+    const el=document.getElementById('viewer-shell');
+    if(!document.fullscreenElement) el.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+  fileInput.addEventListener('change',e=>{
+    const file=e.target.files[0];
+    if(!file) return;
+    if(currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+    currentObjectUrl=URL.createObjectURL(file);
+    const title=file.name.replace(/\.pdf$/i,'').replace(/[_-]+/g,' ');
+    loadBook(currentObjectUrl,title,currentObjectUrl);
+  });
+  loadBook(DEFAULT_PDF,'România – O călătorie în culori',DEFAULT_PDF);
+  window.addEventListener('resize',()=>{ /* reload is intentionally avoided to preserve reading position */ });
+})();
+</script>
+</body>
+</html>

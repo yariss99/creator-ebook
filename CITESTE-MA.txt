@@ -1,0 +1,27 @@
+CRED ÎN EDUCAȚIE – Biblioteca digitală
+======================================
+
+CONȚINUT
+- index.html: vizualizatorul de flipbook
+- romania-o-calatorie-in-culori.pdf: prima carte inclusă
+
+TESTARE
+1. Păstrează index.html și PDF-ul în același folder.
+2. Deschide index.html într-un browser conectat la internet.
+3. Bibliotecarul poate apăsa „Încarcă altă carte” pentru a testa local un alt PDF.
+
+PUBLICARE GRATUITĂ PE NETLIFY
+1. Intră în https://app.netlify.com/drop
+2. Dezarhivează ZIP-ul.
+3. Trage folderul CRED_IN_EDUCATIE_Biblioteca_Digitala în zona de upload.
+4. Netlify publică site-ul și oferă un link public.
+5. Păstrează acel link: va fi adresa bibliotecii digitale.
+
+PENTRU CĂRȚI NOI
+Înlocuiește PDF-ul cu noua carte, păstrând numele romania-o-calatorie-in-culori.pdf,
+sau încarcă un alt PDF din butonul „Încarcă altă carte” (această a doua opțiune este
+pentru previzualizare locală; nu publică automat noul fișier pe site).
+
+DEPENDENȚE
+Vizualizatorul folosește PDF.js și StPageFlip prin CDN; este necesară conexiune la internet
+pentru încărcarea acestor biblioteci.
