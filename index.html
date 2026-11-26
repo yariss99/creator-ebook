@@ -65,7 +65,7 @@ footer{text-align:center;padding:18px;color:#6b7485;font-size:12px}
 <script src="https://unpkg.com/page-flip@2.0.7/dist/js/page-flip.browser.min.js"></script>
 <script>
 (() => {
-  const DEFAULT_PDF = 'romania-o-calatorie-in-culori.pdf';
+  const DEFAULT_PDF = './romania-o-calatorie-in-culori.pdf';
   const statusEl = document.getElementById('status');
   const stage = document.getElementById('book-stage');
   const bookTitle = document.getElementById('book-title');
@@ -74,72 +74,71 @@ footer{text-align:center;padding:18px;color:#6b7485;font-size:12px}
   const next = document.getElementById('next');
   const fileInput = document.getElementById('pdf-upload');
   const download = document.getElementById('download');
-  let flip = null, pdfDoc = null, currentObjectUrl = null;
-
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  let flip = null, currentObjectUrl = null;
 
   function setStatus(msg){ statusEl.textContent = msg; }
   function updateControls(){
     if(!flip) return;
-    const n = flip.getCurrentPageIndex();
-    const total = flip.getPageCount();
-    prev.disabled = n <= 0;
-    next.disabled = n >= total - 1;
+    const n = flip.getCurrentPageIndex(), total = flip.getPageCount();
+    prev.disabled = n <= 0; next.disabled = n >= total - 1;
     pageCount.textContent = `Pagina ${n+1} din ${total}`;
   }
-  async function loadBook(source, title, downloadHref, revokeOld=false){
+  function checkLibraries(){
+    if(!window.pdfjsLib) throw new Error('Biblioteca PDF.js nu s-a încărcat. Verifică conexiunea la internet sau CDN-ul.');
+    if(!window.St || !window.St.PageFlip) throw new Error('Biblioteca PageFlip nu s-a încărcat. Verifică conexiunea la internet sau CDN-ul.');
+  }
+  async function loadBook(source, title, downloadHref){
     try{
-      setStatus('Se încarcă documentul și se pregătesc paginile…');
+      checkLibraries();
+      setStatus('Se încarcă documentul PDF…');
       prev.disabled = next.disabled = true;
       if(flip){ try{flip.destroy();}catch(e){} flip=null; }
-      document.getElementById('book').innerHTML='';
-      const loadingTask = pdfjsLib.getDocument(source);
-      pdfDoc = await loadingTask.promise;
+      document.getElementById('book').innerHTML=''; pageCount.textContent='';
+      const loadingTask = pdfjsLib.getDocument({url:source, isEvalSupported:false});
+      const pdfDoc = await loadingTask.promise;
       const pages = [];
+      // Rezoluție moderată: reduce memoria necesară pentru cărțile cu multe imagini.
       for(let i=1;i<=pdfDoc.numPages;i++){
         setStatus(`Se pregătește pagina ${i} din ${pdfDoc.numPages}…`);
         const pdfPage = await pdfDoc.getPage(i);
         const base = pdfPage.getViewport({scale:1});
-        const maxW = 1050, maxH = 1450;
-        const scale = Math.min(maxW/base.width, maxH/base.height, 1.6);
+        const maxW = 760, maxH = 1080;
+        const scale = Math.min(maxW/base.width, maxH/base.height, 1.15);
         const viewport = pdfPage.getViewport({scale});
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d',{alpha:false});
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
+        if(!ctx) throw new Error(`Nu s-a putut crea suprafața grafică pentru pagina ${i}.`);
+        canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
         await pdfPage.render({canvasContext:ctx,viewport}).promise;
-        const page = document.createElement('div');
-        page.className='page';
-        page.appendChild(canvas);
-        pages.push(page);
+        const page = document.createElement('div'); page.className='page'; page.appendChild(canvas); pages.push(page);
+        pdfPage.cleanup();
       }
-      const first = pages[0];
-      const ratio = first.querySelector('canvas').height / first.querySelector('canvas').width;
-      const availableW = Math.min(stage.clientWidth-24, 1040);
-      const availableH = Math.min(stage.clientHeight-10, 740);
+      if(!pages.length) throw new Error('PDF-ul nu conține pagini care pot fi afișate.');
+      const firstCanvas = pages[0].querySelector('canvas');
+      const ratio = firstCanvas.height / firstCanvas.width;
+      const availableW = Math.max(280, Math.min(stage.clientWidth-24, 1040));
+      const availableH = Math.max(300, Math.min(stage.clientHeight-10, 740));
       let pageW = Math.min(availableW/2, availableH/ratio);
       if(availableW < 700) pageW = Math.min(availableW, availableH/ratio);
       const pageH = pageW*ratio;
       flip = new St.PageFlip(document.getElementById('book'),{
-        width:Math.round(pageW), height:Math.round(pageH),
-        size:'fixed', minWidth:250, maxWidth:1200, minHeight:300, maxHeight:1600,
+        width:Math.round(pageW), height:Math.round(pageH), size:'fixed',
+        minWidth:250, maxWidth:1200, minHeight:300, maxHeight:1600,
         showCover:true, usePortrait:true, mobileScrollSupport:true,
         maxShadowOpacity:0.25, flippingTime:650, drawShadow:true,
         autoSize:false, clickEventForward:true, useMouseEvents:true
       });
       flip.loadFromHTML(pages);
-      flip.on('flip', updateControls);
-      flip.on('init', updateControls);
+      flip.on('flip', updateControls); flip.on('init', updateControls);
       bookTitle.textContent = title || 'Biblioteca digitală';
       download.href = downloadHref;
       download.download = (title || 'carte-digitala').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.pdf';
       updateControls();
       setStatus(`Cartea este pregătită: ${pdfDoc.numPages} pagini.`);
-      if(revokeOld && currentObjectUrl){URL.revokeObjectURL(currentObjectUrl);}
     }catch(err){
-      console.error(err);
-      setStatus('Nu am putut deschide PDF-ul. Verifică fișierul și încearcă din nou.');
+      console.error('Eroare la deschiderea cărții:', err);
+      const detail = err && err.message ? err.message : String(err);
+      setStatus('Nu am putut deschide PDF-ul. ' + detail);
     }
   }
   prev.addEventListener('click',()=>flip&&flip.flipPrev());
@@ -150,19 +149,24 @@ footer{text-align:center;padding:18px;color:#6b7485;font-size:12px}
   });
   document.getElementById('fullscreen').addEventListener('click',()=>{
     const el=document.getElementById('viewer-shell');
-    if(!document.fullscreenElement) el.requestFullscreen?.();
-    else document.exitFullscreen?.();
+    if(!document.fullscreenElement) el.requestFullscreen?.(); else document.exitFullscreen?.();
   });
   fileInput.addEventListener('change',e=>{
-    const file=e.target.files[0];
-    if(!file) return;
+    const file=e.target.files && e.target.files[0]; if(!file) return;
+    if(file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')){
+      setStatus('Te rog să selectezi un fișier PDF.'); return;
+    }
     if(currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
     currentObjectUrl=URL.createObjectURL(file);
     const title=file.name.replace(/\.pdf$/i,'').replace(/[_-]+/g,' ');
     loadBook(currentObjectUrl,title,currentObjectUrl);
   });
-  loadBook(DEFAULT_PDF,'România – O călătorie în culori',DEFAULT_PDF);
-  window.addEventListener('resize',()=>{ /* reload is intentionally avoided to preserve reading position */ });
+  if(!window.pdfjsLib || !window.St){
+    setStatus('Nu s-au încărcat componentele vizualizatorului. Verifică accesul la internet și reîncarcă pagina.');
+  } else {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    loadBook(DEFAULT_PDF,'România – O călătorie în culori',DEFAULT_PDF);
+  }
 })();
 </script>
 </body>
